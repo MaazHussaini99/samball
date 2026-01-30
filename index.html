@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pink Ball Runner</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+        }
+
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+        }
+
+        h1 {
+            color: #ff69b4;
+            text-shadow: 0 0 10px rgba(255, 105, 180, 0.5);
+            font-size: 2.5rem;
+        }
+
+        #gameCanvas {
+            border: 4px solid #ff69b4;
+            border-radius: 10px;
+            box-shadow: 0 0 20px rgba(255, 105, 180, 0.3);
+            background: #0f0f23;
+        }
+
+        .info {
+            color: #fff;
+            font-size: 1.2rem;
+            text-align: center;
+        }
+
+        .controls {
+            color: #aaa;
+            font-size: 0.9rem;
+            margin-top: 10px;
+        }
+
+        #score-display {
+            color: #ff69b4;
+            font-size: 1.5rem;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>Pink Ball Runner</h1>
+        <canvas id="gameCanvas" width="800" height="300"></canvas>
+        <div class="info">
+            <div id="score-display">Score: 0</div>
+            <div id="high-score-display">High Score: 0</div>
+        </div>
+        <div class="controls">
+            Press <strong>SPACE</strong> or <strong>UP ARROW</strong> to jump | <strong>SPACE</strong> to restart
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('score-display');
+        const highScoreDisplay = document.getElementById('high-score-display');
+
+        // Game constants
+        const GROUND_Y = canvas.height - 50;
+        const GRAVITY = 0.6;
+        const JUMP_FORCE = -13;
+        const INITIAL_GAME_SPEED = 6;
+        const MAX_GAME_SPEED = 15;
+
+        // Game state
+        let gameSpeed;
+        let score;
+        let highScore = 0;
+        let isGameOver;
+        let isPlaying;
+        let animationId;
+        let lastObstacleTime;
+        let minObstacleInterval;
+
+        // Pink ball (player)
+        const ball = {
+            x: 80,
+            y: GROUND_Y - 30,
+            radius: 30,
+            velocityY: 0,
+            isJumping: false,
+            color: '#ff69b4',
+            glowColor: 'rgba(255, 105, 180, 0.5)'
+        };
+
+        // Obstacles array
+        let obstacles = [];
+
+        // Particle effects
+        let particles = [];
+
+        // Cloud decorations
+        let clouds = [];
+
+        function init() {
+            gameSpeed = INITIAL_GAME_SPEED;
+            score = 0;
+            isGameOver = false;
+            isPlaying = true;
+            lastObstacleTime = 0;
+            minObstacleInterval = 1500;
+
+            ball.y = GROUND_Y - ball.radius;
+            ball.velocityY = 0;
+            ball.isJumping = false;
+
+            obstacles = [];
+            particles = [];
+            clouds = [];
+
+            // Initialize some clouds
+            for (let i = 0; i < 5; i++) {
+                clouds.push(createCloud(Math.random() * canvas.width));
+            }
+
+            updateScore();
+        }
+
+        function createCloud(x) {
+            return {
+                x: x || canvas.width + 100,
+                y: 30 + Math.random() * 80,
+                width: 60 + Math.random() * 40,
+                speed: 0.5 + Math.random() * 0.5
+            };
+        }
+
+        function createObstacle() {
+            const types = ['spike', 'block', 'double'];
+            const type = types[Math.floor(Math.random() * types.length)];
+
+            let obstacle = {
+                x: canvas.width,
+                type: type,
+                passed: false
+            };
+
+            switch(type) {
+                case 'spike':
+                    obstacle.width = 20;
+                    obstacle.height = 40;
+                    obstacle.y = GROUND_Y - obstacle.height;
+                    break;
+                case 'block':
+                    obstacle.width = 30;
+                    obstacle.height = 30 + Math.random() * 20;
+                    obstacle.y = GROUND_Y - obstacle.height;
+                    break;
+                case 'double':
+                    obstacle.width = 50;
+                    obstacle.height = 35;
+                    obstacle.y = GROUND_Y - obstacle.height;
+                    break;
+            }
+
+            return obstacle;
+        }
+
+        function createParticle(x, y, color) {
+            return {
+                x: x,
+                y: y,
+                size: Math.random() * 4 + 2,
+                speedX: (Math.random() - 0.5) * 4,
+                speedY: (Math.random() - 0.5) * 4,
+                life: 1,
+                color: color
+            };
+        }
+
+        function jump() {
+            if (!ball.isJumping && isPlaying && !isGameOver) {
+                ball.velocityY = JUMP_FORCE;
+                ball.isJumping = true;
+
+                // Create jump particles
+                for (let i = 0; i < 8; i++) {
+                    particles.push(createParticle(ball.x, ball.y + ball.radius, '#ff69b4'));
+                }
+            }
+        }
+
+        function updateBall() {
+            // Apply gravity
+            ball.velocityY += GRAVITY;
+            ball.y += ball.velocityY;
+
+            // Ground collision
+            if (ball.y >= GROUND_Y - ball.radius) {
+                ball.y = GROUND_Y - ball.radius;
+                ball.velocityY = 0;
+                ball.isJumping = false;
+            }
+
+            // Create trail particles when moving
+            if (Math.random() < 0.3) {
+                particles.push(createParticle(
+                    ball.x - ball.radius,
+                    ball.y + (Math.random() - 0.5) * ball.radius,
+                    'rgba(255, 105, 180, 0.5)'
+                ));
+            }
+        }
+
+        function updateObstacles() {
+            const currentTime = Date.now();
+
+            // Spawn new obstacles
+            if (currentTime - lastObstacleTime > minObstacleInterval) {
+                obstacles.push(createObstacle());
+                lastObstacleTime = currentTime;
+
+                // Decrease interval as game speeds up (more obstacles)
+                minObstacleInterval = Math.max(800, 1500 - score * 2);
+            }
+
+            // Update obstacle positions
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                obstacles[i].x -= gameSpeed;
+
+                // Remove off-screen obstacles
+                if (obstacles[i].x + obstacles[i].width < 0) {
+                    obstacles.splice(i, 1);
+                    continue;
+                }
+
+                // Check if passed for scoring
+                if (!obstacles[i].passed && obstacles[i].x + obstacles[i].width < ball.x - ball.radius) {
+                    obstacles[i].passed = true;
+                    score += 10;
+                    updateScore();
+
+                    // Speed up the game
+                    gameSpeed = Math.min(MAX_GAME_SPEED, INITIAL_GAME_SPEED + score / 100);
+                }
+            }
+        }
+
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].x += particles[i].speedX;
+                particles[i].y += particles[i].speedY;
+                particles[i].life -= 0.02;
+
+                if (particles[i].life <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        function updateClouds() {
+            for (let i = clouds.length - 1; i >= 0; i--) {
+                clouds[i].x -= clouds[i].speed;
+
+                if (clouds[i].x + clouds[i].width < 0) {
+                    clouds.splice(i, 1);
+                    clouds.push(createCloud());
+                }
+            }
+        }
+
+        function checkCollision() {
+            for (let obstacle of obstacles) {
+                // Simple circle-rectangle collision
+                const closestX = Math.max(obstacle.x, Math.min(ball.x, obstacle.x + obstacle.width));
+                const closestY = Math.max(obstacle.y, Math.min(ball.y, obstacle.y + obstacle.height));
+
+                const distanceX = ball.x - closestX;
+                const distanceY = ball.y - closestY;
+                const distance = Math.sqrt(distanceX * distanceX + distanceY * distanceY);
+
+                if (distance < ball.radius - 5) { // Small buffer for fairness
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function gameOver() {
+            isGameOver = true;
+            isPlaying = false;
+
+            // Update high score
+            if (score > highScore) {
+                highScore = score;
+                highScoreDisplay.textContent = `High Score: ${highScore}`;
+            }
+
+            // Explosion particles
+            for (let i = 0; i < 30; i++) {
+                particles.push(createParticle(ball.x, ball.y, '#ff69b4'));
+            }
+        }
+
+        function updateScore() {
+            scoreDisplay.textContent = `Score: ${score}`;
+        }
+
+        function drawGround() {
+            // Ground line
+            ctx.beginPath();
+            ctx.moveTo(0, GROUND_Y);
+            ctx.lineTo(canvas.width, GROUND_Y);
+            ctx.strokeStyle = '#ff69b4';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // Ground texture (small lines)
+            ctx.strokeStyle = 'rgba(255, 105, 180, 0.3)';
+            ctx.lineWidth = 1;
+            for (let i = 0; i < canvas.width; i += 20) {
+                const offset = (Date.now() / 50 + i) % 20;
+                ctx.beginPath();
+                ctx.moveTo(i - offset, GROUND_Y + 10);
+                ctx.lineTo(i - offset + 10, GROUND_Y + 10);
+                ctx.stroke();
+            }
+        }
+
+        function drawClouds() {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+            for (let cloud of clouds) {
+                ctx.beginPath();
+                ctx.ellipse(cloud.x, cloud.y, cloud.width / 2, 15, 0, 0, Math.PI * 2);
+                ctx.ellipse(cloud.x - 20, cloud.y + 5, cloud.width / 3, 12, 0, 0, Math.PI * 2);
+                ctx.ellipse(cloud.x + 20, cloud.y + 5, cloud.width / 3, 12, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function drawBall() {
+            // Glow effect
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.radius + 10, 0, Math.PI * 2);
+            const gradient = ctx.createRadialGradient(ball.x, ball.y, ball.radius, ball.x, ball.y, ball.radius + 15);
+            gradient.addColorStop(0, 'rgba(255, 105, 180, 0.4)');
+            gradient.addColorStop(1, 'rgba(255, 105, 180, 0)');
+            ctx.fillStyle = gradient;
+            ctx.fill();
+
+            // Main ball
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+            const ballGradient = ctx.createRadialGradient(
+                ball.x - 10, ball.y - 10, 5,
+                ball.x, ball.y, ball.radius
+            );
+            ballGradient.addColorStop(0, '#ffb6c1');
+            ballGradient.addColorStop(0.5, '#ff69b4');
+            ballGradient.addColorStop(1, '#ff1493');
+            ctx.fillStyle = ballGradient;
+            ctx.fill();
+
+            // Shine effect
+            ctx.beginPath();
+            ctx.arc(ball.x - 8, ball.y - 8, 8, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.fill();
+
+            // Eyes
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            ctx.ellipse(ball.x - 8, ball.y - 5, 6, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(ball.x + 8, ball.y - 5, 6, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Pupils
+            ctx.fillStyle = '#1a1a2e';
+            ctx.beginPath();
+            ctx.arc(ball.x - 6, ball.y - 3, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(ball.x + 10, ball.y - 3, 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Cute blush
+            ctx.fillStyle = 'rgba(255, 100, 150, 0.5)';
+            ctx.beginPath();
+            ctx.ellipse(ball.x - 15, ball.y + 5, 5, 3, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(ball.x + 15, ball.y + 5, 5, 3, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Smile
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y + 5, 8, 0.1 * Math.PI, 0.9 * Math.PI);
+            ctx.strokeStyle = '#1a1a2e';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+
+        function drawObstacles() {
+            for (let obstacle of obstacles) {
+                ctx.fillStyle = '#e74c3c';
+
+                if (obstacle.type === 'spike') {
+                    // Draw spike/triangle
+                    ctx.beginPath();
+                    ctx.moveTo(obstacle.x + obstacle.width / 2, obstacle.y);
+                    ctx.lineTo(obstacle.x + obstacle.width, obstacle.y + obstacle.height);
+                    ctx.lineTo(obstacle.x, obstacle.y + obstacle.height);
+                    ctx.closePath();
+
+                    const spikeGradient = ctx.createLinearGradient(
+                        obstacle.x, obstacle.y,
+                        obstacle.x, obstacle.y + obstacle.height
+                    );
+                    spikeGradient.addColorStop(0, '#ff6b6b');
+                    spikeGradient.addColorStop(1, '#c0392b');
+                    ctx.fillStyle = spikeGradient;
+                    ctx.fill();
+
+                    // Spike outline
+                    ctx.strokeStyle = '#e74c3c';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                } else if (obstacle.type === 'block') {
+                    // Draw block/cactus-like
+                    const blockGradient = ctx.createLinearGradient(
+                        obstacle.x, obstacle.y,
+                        obstacle.x + obstacle.width, obstacle.y + obstacle.height
+                    );
+                    blockGradient.addColorStop(0, '#27ae60');
+                    blockGradient.addColorStop(1, '#1e8449');
+                    ctx.fillStyle = blockGradient;
+
+                    ctx.fillRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
+
+                    // Add some detail
+                    ctx.fillStyle = '#2ecc71';
+                    ctx.fillRect(obstacle.x + 5, obstacle.y + 5, obstacle.width - 10, 5);
+                } else if (obstacle.type === 'double') {
+                    // Draw double obstacle
+                    const doubleGradient = ctx.createLinearGradient(
+                        obstacle.x, obstacle.y,
+                        obstacle.x, obstacle.y + obstacle.height
+                    );
+                    doubleGradient.addColorStop(0, '#9b59b6');
+                    doubleGradient.addColorStop(1, '#8e44ad');
+                    ctx.fillStyle = doubleGradient;
+
+                    ctx.fillRect(obstacle.x, obstacle.y, 20, obstacle.height);
+                    ctx.fillRect(obstacle.x + 30, obstacle.y, 20, obstacle.height);
+
+                    // Connecting piece
+                    ctx.fillStyle = '#8e44ad';
+                    ctx.fillRect(obstacle.x + 15, obstacle.y + obstacle.height - 10, 20, 10);
+                }
+            }
+        }
+
+        function drawParticles() {
+            for (let particle of particles) {
+                ctx.beginPath();
+                ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+                ctx.fillStyle = particle.color;
+                ctx.globalAlpha = particle.life;
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        function drawGameOver() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = '#ff69b4';
+            ctx.font = 'bold 48px Segoe UI';
+            ctx.textAlign = 'center';
+            ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 20);
+
+            ctx.fillStyle = '#fff';
+            ctx.font = '24px Segoe UI';
+            ctx.fillText(`Score: ${score}`, canvas.width / 2, canvas.height / 2 + 20);
+
+            ctx.fillStyle = '#aaa';
+            ctx.font = '18px Segoe UI';
+            ctx.fillText('Press SPACE to restart', canvas.width / 2, canvas.height / 2 + 60);
+        }
+
+        function drawStartScreen() {
+            ctx.fillStyle = '#ff69b4';
+            ctx.font = 'bold 36px Segoe UI';
+            ctx.textAlign = 'center';
+            ctx.fillText('Press SPACE to Start!', canvas.width / 2, canvas.height / 2);
+
+            // Draw the ball bouncing on start screen
+            const bounceY = Math.sin(Date.now() / 200) * 20;
+            const tempY = ball.y;
+            ball.y = GROUND_Y - ball.radius - 50 + bounceY;
+            drawBall();
+            ball.y = tempY;
+        }
+
+        function gameLoop() {
+            // Clear canvas
+            ctx.fillStyle = '#0f0f23';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw background elements
+            drawClouds();
+            drawGround();
+
+            if (!isPlaying && !isGameOver) {
+                // Start screen
+                drawStartScreen();
+                updateClouds();
+            } else if (isPlaying) {
+                // Update game state
+                updateBall();
+                updateObstacles();
+                updateParticles();
+                updateClouds();
+
+                // Check for collision
+                if (checkCollision()) {
+                    gameOver();
+                }
+
+                // Draw game elements
+                drawParticles();
+                drawObstacles();
+                drawBall();
+            } else if (isGameOver) {
+                // Game over screen
+                updateParticles();
+                drawParticles();
+                drawObstacles();
+                drawBall();
+                drawGameOver();
+            }
+
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        // Event listeners
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowUp') {
+                e.preventDefault();
+
+                if (isGameOver) {
+                    init();
+                } else if (!isPlaying) {
+                    isPlaying = true;
+                    lastObstacleTime = Date.now();
+                } else {
+                    jump();
+                }
+            }
+        });
+
+        // Touch support for mobile
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+
+            if (isGameOver) {
+                init();
+            } else if (!isPlaying) {
+                isPlaying = true;
+                lastObstacleTime = Date.now();
+            } else {
+                jump();
+            }
+        });
+
+        // Mouse click support
+        canvas.addEventListener('click', () => {
+            if (isGameOver) {
+                init();
+            } else if (!isPlaying) {
+                isPlaying = true;
+                lastObstacleTime = Date.now();
+            } else {
+                jump();
+            }
+        });
+
+        // Initialize and start the game
+        init();
+        isPlaying = false; // Start with title screen
+        gameLoop();
+    </script>
+</body>
+</html>
